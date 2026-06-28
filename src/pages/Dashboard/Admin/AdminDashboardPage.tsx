@@ -551,7 +551,7 @@ export default function AdminDashboardPage() {
       <div>
         <h1 className="font-display text-2xl text-white tracking-wide">
           GOOD {new Date().getHours() < 12 ? "MORNING" : new Date().getHours() < 17 ? "AFTERNOON" : "EVENING"},{" "}
-          <span className="text-accent">{user?.name?.toUpperCase()||"Admin"}</span>
+          <span className="text-accent">{"Admin"}</span>
         </h1>
         <p className="text-xs text-white/35 font-body mt-1">
           {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
