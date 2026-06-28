@@ -12,9 +12,8 @@
  *     this implementation.
  */
 
-import type { AccountStatus, AuthUser, LoginCredentials, SignupPayload } from "@apptypes/index";
-
-const BASE = "/api";
+import type { AccountStatus, AuthUser, LoginCredentials, SignupPayload } from "@apptypes/index"
+const BASE = import.meta.env.VITE_API_URL || "/api";
 const SESSION_KEY = "ironwill.auth.session.v1";
 
 export class AuthError extends Error {}
