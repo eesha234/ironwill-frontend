@@ -41,9 +41,6 @@ function fmtFull(n: number) {
     style: "currency", currency: "INR", maximumFractionDigits: 0,
   }).format(n);
 }
-function isoToMonth(iso: string) {
-  return iso.slice(0, 7); // "2025-06"
-}
 function monthLabel(ym: string) {
   const [y, m] = ym.split("-");
   const d = new Date(Number(y), Number(m) - 1, 1);
