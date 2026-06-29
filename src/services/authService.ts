@@ -1,20 +1,11 @@
 /**
  * authService — real HTTP calls to the IronWill backend API.
- *
- * Strategy:
- *   - accessToken is stored in module-level memory only (never localStorage).
- *     On page refresh it is obtained via the /refresh endpoint which reads
- *     the httpOnly cookie the backend sets — this is the standard silent-refresh pattern.
- *   - The session user (public profile) is cached in sessionStorage so the
- *     UI can restore itself synchronously on first render while the refresh
- *     call is in-flight.
- *   - AuthContext shapes are unchanged — call-sites never need to know about
- *     this implementation.
  */
 
 import type { AccountStatus, AuthUser, LoginCredentials, SignupPayload } from "@apptypes/index"
 const BASE = import.meta.env.VITE_API_URL || "/api";
 const SESSION_KEY = "ironwill.auth.session.v1";
+const REFRESH_KEY = "ironwill.refresh.token";
 
 export class AuthError extends Error {}
 
@@ -43,17 +34,15 @@ async function request<T>(
 
   const res = await fetch(`${BASE}${path}`, {
     ...options,
-    credentials: "include", // send/receive httpOnly cookie
+    credentials: "include",
     headers,
   });
 
-  // If 401 and we haven't retried yet, attempt a silent refresh
   if (res.status === 401 && retry) {
     const refreshed = await silentRefresh();
     if (refreshed) {
       return request<T>(path, options, false);
     }
-    // Refresh failed — clear session
     clearSession();
     throw new AuthError("Session expired. Please log in again.");
   }
@@ -70,25 +59,31 @@ async function request<T>(
 function clearSession() {
   _accessToken = null;
   try { sessionStorage.removeItem(SESSION_KEY); } catch { /* noop */ }
+  try { localStorage.removeItem(REFRESH_KEY); } catch { /* noop */ }
 }
 
 function cacheUser(user: AuthUser) {
   try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(user)); } catch { /* noop */ }
 }
 
-// ── Silent refresh (called on 401 or on app boot) ─────────────────────────────
+// ── Silent refresh ─────────────────────────────────────────────────────────────
 
 async function silentRefresh(): Promise<boolean> {
   try {
+    const refreshToken = localStorage.getItem(REFRESH_KEY);
     const res = await fetch(`${BASE}/auth/refresh`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken }),
     });
     if (!res.ok) return false;
     const body = await res.json();
     if (!body.success) return false;
     _accessToken = body.data.accessToken;
+    if (body.data.refreshToken) {
+      localStorage.setItem(REFRESH_KEY, body.data.refreshToken);
+    }
     cacheUser(body.data.user);
     return true;
   } catch {
@@ -107,11 +102,14 @@ export async function signUp(payload: SignupPayload): Promise<AuthUser> {
 }
 
 export async function logIn(credentials: LoginCredentials): Promise<AuthUser> {
-  const data = await request<{ accessToken: string; user: AuthUser }>("/auth/login", {
+  const data = await request<{ accessToken: string; refreshToken: string; user: AuthUser }>("/auth/login", {
     method: "POST",
     body: JSON.stringify(credentials),
   });
   _accessToken = data.accessToken;
+  if (data.refreshToken) {
+    localStorage.setItem(REFRESH_KEY, data.refreshToken);
+  }
   cacheUser(data.user);
   return data.user;
 }
@@ -124,13 +122,6 @@ export async function logOut(): Promise<void> {
   }
 }
 
-/**
- * Restores the session on app boot.
- * Returns the cached user synchronously from sessionStorage,
- * then kicks off a silent refresh in the background to get a fresh access token.
- * AuthContext calls this in a useEffect — the UI renders immediately from
- * cache while the refresh completes.
- */
 export function getSessionUser(): AuthUser | null {
   try {
     const raw = sessionStorage.getItem(SESSION_KEY);
@@ -141,11 +132,6 @@ export function getSessionUser(): AuthUser | null {
   }
 }
 
-/**
- * Called by AuthProvider on mount to silently restore an access token
- * from the httpOnly refresh-token cookie (survives page refresh).
- * Returns the refreshed user or null if no valid session exists.
- */
 export async function restoreSession(): Promise<AuthUser | null> {
   const ok = await silentRefresh();
   if (!ok) {
@@ -155,7 +141,7 @@ export async function restoreSession(): Promise<AuthUser | null> {
   return getSessionUser();
 }
 
-// ── Approvals (called by ApprovalsPage) ───────────────────────────────────────
+// ── Approvals ───────────────────────────────────────────────────────────────
 
 export interface ApprovalEntry {
   id: string;
@@ -174,7 +160,6 @@ export interface ApprovalEntry {
 
 export async function getAllUsers(): Promise<AuthUser[]> {
   const entries = await request<ApprovalEntry[]>("/approvals");
-  // Shape to AuthUser so ApprovalsPage doesn't need changes
   return entries.map((e) => ({
     id: e.applicantId,
     name: e.applicantName,
